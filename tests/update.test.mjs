@@ -1,13 +1,23 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createUpdater, validateUpdate } from '../lib/update.js';
+import { createUpdater, updateSigningPayload, validateUpdate, verifyUpdateSignature } from '../lib/update.js';
 
 const home = await mkdtemp(join(tmpdir(), 'dsh-memory-update-'));
+// The pinned public key lives in lib/update.js, so packaging has to use the
+// matching private key. It is provided through the environment like a real
+// release does.
+const signingKeyPath = join(home, 'release-private.pem');
+if (process.env.DSH_MEMORY_SIGNING_KEY === undefined) {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  await writeFile(signingKeyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }));
+  process.env.DSH_MEMORY_SIGNING_KEY = signingKeyPath;
+  console.error('note: no DSH_MEMORY_SIGNING_KEY provided; generated a throwaway key');
+}
 try {
   const root = join(home, 'profiles', 'desktop', 'node_modules', 'dsh-memory');
   const storage = join(home, 'storages', 'dsh-memory');
@@ -32,6 +42,14 @@ try {
       size: bytes.length, digest: 'sha256:' + digest,
     }],
   };
+
+  // A bundle whose digest matches but whose contents were swapped must still be
+  // rejected: the GitHub digest proves the transfer, not the release.
+  assert.equal(verifyUpdateSignature(bundle), true);
+  assert.equal(verifyUpdateSignature({ ...bundle, files: { ...bundle.files, 'lib/index.js': 'malicious' } }), false);
+  assert.equal(verifyUpdateSignature({ format: 1, files: bundle.files }), false);
+  assert.throws(() => validateUpdate({ ...bundle, files: { ...bundle.files, 'lib/index.js': 'malicious' } }, version), /签名校验失败/);
+
   let downloads = 0;
   let checks = 0;
   let damaged = true;
@@ -65,11 +83,29 @@ try {
     assert.equal(await readFile(join(root, path), 'utf8'), contents);
   }
   assert.equal(await readFile(memory, 'utf8'), 'local memory');
+  // The previous version is retained so a bad build can be rolled back.
+  const previous = join(root, '..', '.dsh-memory-update', 'previous');
+  assert.equal(await readFile(join(previous, 'package.json'), 'utf8'), oldManifest);
   const restarted = createUpdater({ root, request });
   assert.deepEqual(await restarted.status(), { currentVersion: version, availableVersion: null, pendingVersion: null });
   const noRelease = createUpdater({ root, request: async () => new Response(null, { status: 404 }) });
   assert.equal((await noRelease.status()).availableVersion, null);
+
+  // A rejected lookup must not poison the cache for the whole check interval.
+  let failing = true;
+  const flaky = createUpdater({
+    root,
+    request: async () => {
+      if (failing) throw new Error('network down');
+      return Response.json(release);
+    },
+  });
+  const failed = await flaky.status();
+  assert.equal(failed.availableVersion, null);
+  assert.match(failed.error ?? '', /network down/);
+  failing = false;
+  assert.equal((await flaky.status()).availableVersion, null);
 } finally {
   await rm(home, { recursive: true, force: true });
 }
-console.log(JSON.stringify({ ok: true, update: true, invalidAssetRejected: true, localMemoryPreserved: true }));
+console.log(JSON.stringify({ ok: true, update: true, invalidAssetRejected: true, localMemoryPreserved: true, signatureVerified: true, rollbackKept: true }));

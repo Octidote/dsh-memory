@@ -24,6 +24,8 @@ node scripts/install.mjs desktop
 
 从 **0.18.0** 起，插件会检查 GitHub 上的正式 Release。检测到带更新包的更高版本时，「记忆」旁会出现「更新」。点击后，插件会下载并校验更新包。看到「重启生效」后，重新打开 DSH 即可。更新保留本地记忆池。
 
+从 **0.19.0** 起，更新包必须通过 Ed25519 签名校验，签名密钥与发布账号分离；校验失败或缺少签名的包会被拒绝。更新成功后旧版本会保留在 `node_modules/.dsh-memory-update/previous/`，新版本无法启动时可手动回滚。
+
 早于 0.18.0 的版本需要先按上述安装步骤从新版源码手动升级一次。[GitHub Releases](https://github.com/Octidote/dsh-memory/releases)
 
 ## 使用
@@ -78,15 +80,15 @@ node scripts/install.mjs desktop
 <details>
 <summary>存储与召回实现</summary>
 
-- 旧版明文数据在加载时迁移为加密快照。日志事件通过 `revision` 与 `generation` 重放，末尾不完整的日志行会被跳过。显式保存、删除等写操作等待落盘确认。
-- 记忆类型包括笔记（`note`）、对话摘要（`dialogue`）和合并回合（`episode`）。记录包括分类、标签、来源、召回次数和反馈计数。记忆池上限为 2500 条，淘汰时综合考虑重要度、时效和反馈。
-- 经典模式使用 384 维本地特征哈希向量。混合模式用 RRF 融合候选排名，可选的 `semantic` 特征默认关闭。
-- 70 条标注查询的评测结果如下。可用 `npm run eval` 复现。
+- 旧版明文数据在加载时迁移为加密快照。日志事件通过 `revision` 与 `generation` 重放，末尾不完整的日志行会被**截断修复**（而不只是跳过），避免后续追加拼接成非法行导致存储锁定。快照损坏时插件拒绝加载并保留全部证据，不会用空快照覆盖。
+- 记忆类型包括笔记（`note`）、对话摘要（`dialogue`）和合并回合（`episode`）。记录包括分类、标签、来源、召回次数和反馈计数。记忆池上限为 2500 条，淘汰时综合考虑重要度、时效和反馈；导入和恢复同样受此上限约束。
+- 经典模式使用 384 维本地特征哈希向量。混合模式用 RRF 融合候选排名，可选的 `semantic` 特征默认关闭（其向量按需构建）。
+- 70 条标注查询的评测结果如下。评测走与实际注入相同的闸门（最低分、覆盖率、margin、多样性），可用 `npm run eval` 复现。
 
 | 模式 | Hit@1 | Hit@2 | MRR | 误召回率 |
 | --- | ---: | ---: | ---: | ---: |
-| 经典 | 86.7% | 98.3% | 0.929 | 10% |
-| 混合 | 91.7% | 100% | 0.958 | 10% |
+| 经典 | 86.7% | 98.3% | 0.925 | 10% |
+| 混合 | 86.7% | 100% | 0.933 | 10% |
 
 </details>
 
@@ -104,10 +106,11 @@ npm run eval
 发布时更新 `package.json` 的版本号，为对应提交创建同版本的 Git 标签，再生成并上传更新包。侧栏检查 GitHub 上的最新正式 Release。
 
 ```powershell
+$env:DSH_MEMORY_SIGNING_KEY = 'path\to\release-private.pem'
 npm run pack:update -- (Join-Path $env:TEMP 'dsh-memory-update.json')
 ```
 
-将生成的 `dsh-memory-update.json` 作为 Release 附件上传。
+将生成的 `dsh-memory-update.json` 作为 Release 附件上传。签名私钥必须离线保管，不要提交到仓库；`lib/update.js` 中内置的是对应的公钥。
 
 ## 许可证
 

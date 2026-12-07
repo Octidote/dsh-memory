@@ -139,7 +139,11 @@ async function evaluate(mode) {
   for (const query of NEGATIVE) cases.push({ query, expected: null, label: 'negative' });
   const predictions = [];
   for (const testCase of cases) {
-    const explanation = await api('recall', { query: testCase.query, limit: 8 });
+    // applyGates makes the API return exactly what recall() would inject.
+    // Without it the numbers describe the raw ranking, which the minScore,
+    // margin and diversity gates then discard — so the false-positive rate and
+    // the injected character count would both be meaningless.
+    const explanation = await api('recall', { query: testCase.query, limit: 8, applyGates: true });
     predictions.push({ ...testCase, rows: explanation.rows });
   }
   return { mode, ...metrics(predictions, cases), predictions };
