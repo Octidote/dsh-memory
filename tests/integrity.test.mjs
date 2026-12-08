@@ -235,5 +235,49 @@ const results = {};
   await close();
 }
 
+// ---------------------------------------------------------------------------
+// 7. Orphaned temp files must be swept at startup. The backup pruner only
+//    matches finished .json names, so an interrupted atomic write used to
+//    leak .tmp files until the disk filled.
+// ---------------------------------------------------------------------------
+{
+  await open();
+  await close();
+  await mkdir(join(storage, 'backups'), { recursive: true });
+  await writeFile(join(storage, 'memories.json.1234.999.tmp'), 'half written snapshot');
+  await writeFile(join(storage, 'backups', 'backup-20260104-000000-000-manual.json.5678.tmp'), 'half written backup');
+
+  await open();
+  const leftovers = (await readdir(storage)).filter((name) => name.endsWith('.tmp'));
+  const backupLeftovers = (await readdir(join(storage, 'backups'))).filter((name) => name.endsWith('.tmp'));
+  assert.deepEqual(leftovers, [], 'orphaned temp files survived startup');
+  assert.deepEqual(backupLeftovers, [], 'orphaned backup temp files survived startup');
+  results.tempFilesSwept = true;
+  await close();
+}
+
+// ---------------------------------------------------------------------------
+// 8. A process that lost the writer lock must not overwrite config or prune
+//    another writer's backups.
+// ---------------------------------------------------------------------------
+{
+  await open();
+  const before = await call('list', { limit: 10 });
+  assert.equal(before.stats.readOnly, false);
+  // Simulate another process taking the lock over.
+  await writeFile(join(storage, 'memories.json.lock'), JSON.stringify({ pid: process.pid, instance: 'someone-else', createdAt: new Date().toISOString() }));
+  // The write must be refused. Depending on which guard fires first the error
+  // is either the lock-ownership check or the read-only guard it sets.
+  await assert.rejects(call('config', { patch: { capture: false } }), /lock was lost|read-only/);
+  await assert.rejects(call('backup', {}), /lock was lost|read-only/);
+  // The store must have demoted itself, so a later write is refused too.
+  const after = await call('list', { limit: 10 }).catch(() => null);
+  if (after !== null) assert.equal(after.stats.readOnly, true, 'store kept writing after losing the lock');
+  results.lockOwnershipEnforced = true;
+  await close();
+  // Restore a clean lock state for any later test.
+  await rm(join(storage, 'memories.json.lock'), { force: true });
+}
+
 await rm(DSH_HOME, { recursive: true, force: true });
 console.log(JSON.stringify({ ok: true, ...results }));

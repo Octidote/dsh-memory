@@ -46,5 +46,20 @@ assert.equal(stats.stats.readOnly, false, 'dead PID lock should be taken over');
 await callApi(fourth, 'add', { text: 'taken over cleanly' });
 await closeStore(fourth);
 
+// A half-written lock record must never be read as a dead writer. Before the
+// atomic publish, an empty or truncated file was treated as stale and deleted,
+// which handed the lock to a second writer.
+await writeFile(lockFile, '');
+const fifth = await openStore();
+stats = await callApi(fifth, 'list');
+assert.equal(stats.stats.readOnly, true, 'empty lock record must not be stolen');
+await closeStore(fifth);
+
 await removeHome(home);
-console.log(JSON.stringify({ ok: true, liveOldLock: 'read-only', samePidOldLock: 'read-only', deadPid: 'taken-over' }));
+console.log(JSON.stringify({
+  ok: true,
+  liveOldLock: 'read-only',
+  samePidOldLock: 'read-only',
+  deadPid: 'taken-over',
+  tornRecordNotStolen: true,
+}));
