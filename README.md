@@ -32,7 +32,7 @@ node scripts/install.mjs desktop
 
 | 入口 | 操作 |
 | --- | --- |
-| **列表** | 按正文、标签或分类搜索。展开条目可查看详情、更改分类、置顶、屏蔽、反馈或删除。 |
+| **列表** | 按正文、标签或分类搜索整个记忆池，每页显示最多 50 条。展开条目可查看详情、更改分类、置顶、屏蔽、反馈或删除。 |
 | **图谱** | 拖动旋转、滚轮缩放、右键拖动平移，双击重置视角。点击节点查看关联，可打开独立窗口查看详情和分类图例。 |
 | **设置 → 记录** | 暂停或恢复自动记录。暂停期间仍可搜索和召回已经保存的记忆。 |
 | **设置 → 召回** | 切换经典或混合模式，输入查询查看候选、分数、覆盖率和命中原因。 |
@@ -101,7 +101,7 @@ npm test
 npm run eval
 ```
 
-测试通过 DSH 配置解析 `@deepseek-ai/*`，也可以设置 `DSH_MEMORY_HOST` 指向测试所用的已安装插件入口。测试使用临时记忆目录。宿主入口在 [lib/index.js](lib/index.js)，侧栏客户端在 [lib/client.js](lib/client.js)，更新逻辑在 [lib/update.js](lib/update.js)。
+测试通过 DSH 配置解析 `@deepseek-ai/*`，也可以设置 `DSH_MEMORY_HOST` 指向测试所用的已安装插件入口。测试使用临时记忆目录。更新测试每次生成一对临时 Ed25519 密钥，无需正式发布私钥。宿主入口在 [lib/index.js](lib/index.js)，侧栏客户端在 [lib/client.js](lib/client.js)，更新逻辑在 [lib/update.js](lib/update.js)。
 
 发布时更新 `package.json` 的版本号，为对应提交创建同版本的 Git 标签，再生成并上传更新包。侧栏检查 GitHub 上的最新正式 Release。
 

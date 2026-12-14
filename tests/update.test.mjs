@@ -1,24 +1,35 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createUpdater, updateSigningPayload, validateUpdate, verifyUpdateSignature } from '../lib/update.js';
+import { pathToFileURL } from 'node:url';
+import { verifyUpdateSignature as verifyReleaseSignature } from '../lib/update.js';
 
 const home = await mkdtemp(join(tmpdir(), 'dsh-memory-update-'));
-// The pinned public key lives in lib/update.js, so packaging has to use the
-// matching private key. It is provided through the environment like a real
-// release does.
-const signingKeyPath = join(home, 'release-private.pem');
-if (process.env.DSH_MEMORY_SIGNING_KEY === undefined) {
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-  await writeFile(signingKeyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }));
-  process.env.DSH_MEMORY_SIGNING_KEY = signingKeyPath;
-  console.error('note: no DSH_MEMORY_SIGNING_KEY provided; generated a throwaway key');
-}
 try {
+  // Exercise the real packer and updater with a separate trust root in the
+  // fixture. The shipped module keeps its pinned release key.
+  const fixture = join(home, 'package');
+  await mkdir(fixture);
+  await mkdir(join(fixture, 'scripts'));
+  for (const path of ['lib', 'package.json', 'cordis.patch.yml', 'scripts/pack-update.mjs']) {
+    await cp(new URL('../' + path, import.meta.url), join(fixture, path), { recursive: true });
+  }
+
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const signingKeyPath = join(home, 'test-private.pem');
+  await writeFile(signingKeyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+  const fixtureUpdater = join(fixture, 'lib', 'update.js');
+  const updaterSource = await readFile(fixtureUpdater, 'utf8');
+  const testUpdaterSource = updaterSource.replace(
+    /-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/,
+    publicKey.export({ type: 'spki', format: 'pem' }).trim(),
+  );
+  assert.notEqual(testUpdaterSource, updaterSource, 'fixture public key must replace the pinned key');
+  await writeFile(fixtureUpdater, testUpdaterSource);
+  const { createUpdater, validateUpdate, verifyUpdateSignature } = await import(pathToFileURL(fixtureUpdater));
   const root = join(home, 'profiles', 'desktop', 'node_modules', 'dsh-memory');
   const storage = join(home, 'storages', 'dsh-memory');
   await mkdir(root, { recursive: true });
@@ -29,7 +40,9 @@ try {
   await writeFile(manifest, oldManifest);
   await writeFile(memory, 'local memory');
   const bundlePath = join(home, 'dsh-memory-update.json');
-  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/pack-update.mjs', import.meta.url)), bundlePath]);
+  execFileSync(process.execPath, [join(fixture, 'scripts', 'pack-update.mjs'), bundlePath], {
+    env: { ...process.env, DSH_MEMORY_SIGNING_KEY: signingKeyPath },
+  });
   const bytes = await readFile(bundlePath);
   const bundle = JSON.parse(bytes);
   const { version } = JSON.parse(bundle.files['package.json']);
@@ -46,6 +59,7 @@ try {
   // A bundle whose digest matches but whose contents were swapped must still be
   // rejected: the GitHub digest proves the transfer, not the release.
   assert.equal(verifyUpdateSignature(bundle), true);
+  assert.equal(verifyReleaseSignature(bundle), false, 'test key must never be trusted by the shipped verifier');
   assert.equal(verifyUpdateSignature({ ...bundle, files: { ...bundle.files, 'lib/index.js': 'malicious' } }), false);
   assert.equal(verifyUpdateSignature({ format: 1, files: bundle.files }), false);
   assert.throws(() => validateUpdate({ ...bundle, files: { ...bundle.files, 'lib/index.js': 'malicious' } }, version), /签名校验失败/);

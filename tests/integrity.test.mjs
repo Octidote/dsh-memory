@@ -8,10 +8,11 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { installedHost } from './helper.mjs';
 
 const DSH_HOME = await mkdtemp(join(tmpdir(), 'dsh-memory-integrity-'));
 process.env.DSH_HOME = DSH_HOME;
-const HOST = process.env.DSH_MEMORY_HOST;
+const HOST = installedHost();
 const { apply } = await import(`${pathToFileURL(HOST).href}?t=${Date.now()}`);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
