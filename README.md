@@ -22,6 +22,8 @@ node scripts/install.mjs desktop
 
 ### 更新
 
+> **升级到 DSH 0.3 后侧栏无法加载？** 请使用 dsh-memory **0.20.1** 或更高版本。旧版的更新检查也可能受影响。此时先完全退出 DSH，在新版插件源码目录运行 `node scripts/install.mjs desktop`，再启动 DSH。使用 Web 配置时把 `desktop` 换成 `web`。无需清空或迁移记忆库。
+
 从 **0.18.0** 起，插件会检查 GitHub 上的正式 Release。检测到带更新包的更高版本时，「记忆」旁会出现「更新」。点击后，插件会下载并校验更新包。看到「重启生效」后，重新打开 DSH 即可。更新保留本地记忆池。
 
 从 **0.19.0** 起，更新包必须通过 Ed25519 签名校验，签名密钥与发布账号分离；校验失败或缺少签名的包会被拒绝。更新成功后旧版本会保留在 `node_modules/.dsh-memory-update/previous/`，新版本无法启动时可手动回滚。
@@ -44,7 +46,7 @@ node scripts/install.mjs desktop
 - **项目记忆**按 Git 检出目录划分。仓库根目录和子目录共享记忆，同名的独立检出目录彼此隔离。旧记录按原始工作目录识别归属。
 - **全局记忆**可跨项目自动召回。用 `memory(action=save, scope=global)` 保存通用偏好，也可以直接告诉助手「把这条记为全局偏好」。
 - **核心记忆**由你在列表中置顶。新会话第一步可注入最多两条符合当前作用域的核心记忆。屏蔽条目后，仍可在列表中查看。
-- 助手可通过 `memory` 工具执行 `search`、`save`、`forget` 和 `feedback`。连续三次标记「没用」且没有「有用」反馈的条目会暂停自动召回，标记「有用」可恢复。
+- 在标准模式等提供 `memory` 工具的预设下，助手可执行 `search`、`save`、`forget` 和 `feedback`。连续三次标记「没用」且没有「有用」反馈的条目会暂停自动召回，标记「有用」可恢复。
 
 ### 图谱预览
 
@@ -93,6 +95,8 @@ node scripts/install.mjs desktop
 </details>
 
 ## 开发与发布
+
+0.20.1 已使用 DSH 0.3.0-rc.2、rc.3、rc.4 的宿主依赖运行回归测试，并在 rc.4 Web 中验证侧栏搜索、分页、内嵌与独立图谱、设置。新版路由要求宿主提供已认证且仍有效的所有者身份；旧版继续通过 `connection.requestRejection` 检查请求。
 
 ```powershell
 node scripts/install.mjs desktop

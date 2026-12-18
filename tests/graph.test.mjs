@@ -79,10 +79,21 @@ if (!graph.categories.every((category) => typeof category.color === 'string')) t
 const html = await get('/dsh-memory/view');
 const css = await get('/dsh-memory/view.css');
 const js = await get('/dsh-memory/view.js');
-if (html.status !== 200 || !html.body.includes('记忆图谱') || !html.body.includes('/dsh-memory/view.js')) throw new Error('view html missing');
+if (html.status !== 200 || !html.body.includes('记忆图谱')) throw new Error('view html missing');
 if (css.status !== 200 || !css.body.includes('.legend')) throw new Error('view css missing');
 if (js.status !== 200 || !js.body.includes('__DSM_GRAPH__')) throw new Error('view js missing');
 if (!js.body.includes('edgeWidth')) throw new Error('edge thickness hook missing');
+// DSH Web's public URL can include a prefix that is stripped by the proxy.
+for (const base of ['https://example.test/', 'https://example.test/dsh/ui/']) {
+  const view = new URL('dsh-memory/view?embed=1', base);
+  for (const [resource, expected] of [
+    [html.body.match(/<link [^>]*href="([^"]+)"/)?.[1], 'view.css'],
+    [html.body.match(/<script src="([^"]+)"/)?.[1], 'view.js'],
+    [js.body.match(/fetch\(['"]([^'"]+)/)?.[1], 'api/graph'],
+  ]) {
+    if (new URL(resource, view).href !== base + 'dsh-memory/' + expected) throw new Error('wrong graph path: ' + resource);
+  }
+}
 
 for (const dispose of disposers.reverse()) await dispose?.();
 await sleep(100);
