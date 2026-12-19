@@ -28,6 +28,8 @@ node scripts/install.mjs desktop
 
 从 **0.19.0** 起，更新包必须通过 Ed25519 签名校验，签名密钥与发布账号分离；校验失败或缺少签名的包会被拒绝。更新成功后旧版本会保留在 `node_modules/.dsh-memory-update/previous/`，新版本无法启动时可手动回滚。
 
+**连续更新**。从 0.20.2 起，插件会在升级成功后用刚刚替换的版本刷新回滚副本。旧版升级时如果出现指向 `previous` 的 `EPERM` 或 `ENOTEMPTY`，请先退出 DSH，在新版源码目录执行一次 `node scripts/install.mjs desktop`，再重新启动 DSH。手动保存的其他备份不受影响。
+
 早于 0.18.0 的版本需要先按上述安装步骤从新版源码手动升级一次。[GitHub Releases](https://github.com/Octidote/dsh-memory/releases)
 
 ## 使用

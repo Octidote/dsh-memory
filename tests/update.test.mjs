@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import fsPromises, { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -119,7 +120,47 @@ try {
   assert.match(failed.error ?? '', /network down/);
   failing = false;
   assert.equal((await flaky.status()).availableVersion, null);
+
+  // Simulate a second upgrade after a restart. Keep an unrelated manual
+  // backup beside previous, as users may have saved one during recovery.
+  const work = join(root, '..', '.dsh-memory-update');
+  const saved = join(work, 'manual-backup');
+  await writeFile(saved, 'keep me');
+  const intermediate = JSON.stringify({ ...JSON.parse(bundle.files['package.json']), version: '0.18.0' });
+  await writeFile(manifest, intermediate);
+  const second = createUpdater({ root, request });
+  // Simulate Windows refusing either rename during a second update.
+  // Restore the builtin immediately so the retry uses real filesystem calls.
+  const rename = fsPromises.rename;
+  for (const destination of [previous, root]) {
+    let failed = false;
+    fsPromises.rename = async (from, to) => {
+      if (to === destination && !failed) {
+        failed = true;
+        throw Object.assign(new Error('simulated file lock'), { code: 'EPERM' });
+      }
+      return rename(from, to);
+    };
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(second.install(version), /simulated file lock/);
+    } finally {
+      fsPromises.rename = rename;
+      syncBuiltinESMExports();
+    }
+    assert.equal(await readFile(manifest, 'utf8'), intermediate);
+    assert.equal(await readFile(join(previous, 'package.json'), 'utf8'), oldManifest);
+    assert.equal(await readFile(saved, 'utf8'), 'keep me');
+    assert.deepEqual((await readdir(work)).sort(), ['manual-backup', 'previous']);
+  }
+  assert.deepEqual(await second.install(version), { pendingVersion: version });
+  assert.equal(await readFile(manifest, 'utf8'), bundle.files['package.json']);
+  assert.equal(await readFile(join(previous, 'package.json'), 'utf8'), intermediate);
+  assert.equal(await readFile(join(previous, 'lib/index.js'), 'utf8'), bundle.files['lib/index.js']);
+  assert.equal(await readFile(saved, 'utf8'), 'keep me');
+  assert.equal(await readFile(memory, 'utf8'), 'local memory');
+  assert.deepEqual((await readdir(work)).sort(), ['manual-backup', 'previous']);
 } finally {
   await rm(home, { recursive: true, force: true });
 }
-console.log(JSON.stringify({ ok: true, update: true, invalidAssetRejected: true, localMemoryPreserved: true, signatureVerified: true, rollbackKept: true }));
+console.log(JSON.stringify({ ok: true, update: true, invalidAssetRejected: true, localMemoryPreserved: true, signatureVerified: true, rollbackKept: true, repeatedUpdate: true }));
