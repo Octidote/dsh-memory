@@ -175,7 +175,7 @@ const results = {};
   await open();
   await call('add', { text: '第六条记忆：时间戳归一化测试', tags: '测试' });
   await sleep(350);
-  const backup = await call('backup', {});
+  await call('backup', {});
   await close();
 
   // Craft a payload with a broken timestamp and import it as a backup.
@@ -189,13 +189,12 @@ const results = {};
   };
   await writeFile(join(storage, 'backups', 'backup-20260101-000000-000-manual.json'), JSON.stringify(payload));
   await open();
-  const restored = await call('restore', { name: backup.name ?? 'backup-20260101-000000-000-manual.json' }).catch(() => null);
-  if (restored !== null) {
-    const list = await call('list', { limit: 50 });
-    // Listing must not throw and every row must carry a usable timestamp.
-    for (const row of list.items) {
-      assert.ok(Number.isFinite(Date.parse(row.updatedAt)), `unparsable updatedAt survived: ${row.updatedAt}`);
-    }
+  const restored = await call('restore', { name: 'backup-20260101-000000-000-manual.json', confirm: true });
+  assert.equal(restored.restored, true);
+  const list = await call('list', { limit: 50 });
+  assert.deepEqual(list.items.map((row) => row.id).sort(), payload.memories.map((row) => row.id));
+  for (const row of list.items) {
+    assert.ok(Number.isFinite(Date.parse(row.updatedAt)), `unparsable updatedAt survived: ${row.updatedAt}`);
   }
   results.timestampNormalized = true;
   await close();
