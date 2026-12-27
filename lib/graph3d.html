@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>记忆图谱 · 3D</title>
+  <title>记忆图谱 · 星云</title>
   <link rel="stylesheet" href="./view.css">
 </head>
 <body>
@@ -11,11 +11,12 @@
     <header id="topbar">
       <div class="brand">
         <div class="brand-copy">
-          <h1>记忆图谱</h1>
+          <h1>记忆星云</h1>
           <span id="stats" class="stats">加载中…</span>
         </div>
       </div>
       <div class="actions">
+        <button id="labels" type="button" aria-pressed="false" title="显示或隐藏记忆摘要">标签</button>
         <button id="auto" type="button" aria-pressed="false">自动旋转</button>
         <button id="reset" type="button" title="重置视角">重置</button>
         <button id="full" type="button" title="全屏">全屏</button>
@@ -24,8 +25,10 @@
     </header>
     <main>
       <section id="stage">
+        <canvas id="nebula" aria-hidden="true"></canvas>
+        <canvas id="dust" aria-hidden="true"></canvas>
         <canvas id="canvas" aria-label="记忆关系三维图"></canvas>
-        <div id="hint">拖动旋转 · 滚轮缩放 · 右键拖拽平移 · 点击节点</div>
+        <div id="hint">拖动旋转 · 滚轮缩放 · 右键平移 · 点击星点查看记忆</div>
         <div id="loading">正在读取记忆池…</div>
       </section>
       <aside id="side">
@@ -34,7 +37,7 @@
           <div id="legend" class="legend"></div>
         </section>
         <section class="side-section" aria-labelledby="detail-title">
-          <h2 id="detail-title">节点详情</h2>
+          <h2 id="detail-title">记忆详情</h2>
           <div id="detail" class="detail muted">点击节点查看内容与关联</div>
           <div id="relations" class="relations"></div>
         </section>
