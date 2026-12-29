@@ -1,6 +1,6 @@
 {
   "name": "dsh-memory",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "private": true,
   "description": "One shared, local-first memory pool for every DeepSeek Harness conversation.",
   "license": "MIT",
@@ -11,6 +11,8 @@
     "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/graph3d.js && node --check lib/update.js && node --check scripts/pack-update.mjs",
     "test": "node tests/host.test.mjs && node tests/lock.test.mjs && node tests/persistence.test.mjs && node tests/storage.test.mjs && node tests/security.test.mjs && node tests/recall.test.mjs && node tests/list.test.mjs && node tests/graph.test.mjs && node tests/innovations.test.mjs && node tests/integrity.test.mjs && node tests/update.test.mjs && node tests/reliability.test.mjs",
     "pack:update": "node scripts/pack-update.mjs",
+    "pack:windows": "node scripts/pack-windows.mjs",
+    "test:windows": "node tests/windows-installer.test.mjs",
     "eval": "node tools/eval-recall.mjs"
   },
   "type": "module",

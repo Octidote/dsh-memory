@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { callApi, closeStore, makeTempHome, openStore, removeHome, runPreStep } from './helper.mjs';
@@ -18,15 +17,22 @@ const user = (id, text) => ({
 const agent = (id, cwd) => ({ session: { id, header: { cwd } } });
 const exec = { agent: agent('s-core', home) };
 const repo = join(home, 'first', 'alpha');
+const folder = join(home, 'first', '普通文件夹');
+const otherFolder = join(home, 'second', '普通文件夹');
+const child = join(folder, '资料');
+await mkdir(child, { recursive: true });
+await mkdir(otherFolder, { recursive: true });
 const otherRepo = join(home, 'second', 'alpha');
 const nested = join(repo, 'src');
 const sibling = join(repo, 'docs');
 await Promise.all([mkdir(nested, { recursive: true }), mkdir(sibling, { recursive: true }), mkdir(otherRepo, { recursive: true })]);
-for (const cwd of [repo, otherRepo]) execFileSync('git', ['init', '--quiet'], { cwd });
+await mkdir(join(repo, '.git'));
+await writeFile(join(otherRepo, '.git'), 'gitdir: ../worktrees/alpha');
 
 await tool.execute({
   action: 'save',
   text: '核心偏好：我喜欢深色主题，界面尽量简洁。',
+  scope: 'global',
 }, exec);
 await tool.execute({
   action: 'save',
@@ -115,6 +121,15 @@ await save(duplicateText, nested);
 await save(duplicateText, otherRepo);
 await save(globalText, nested, { scope: 'global' });
 const capturedText = '这个仓库的自动备份约定使用代号青石雨燕。';
+const folderText = '冬青雪松的展览使用琥珀色灯光。';
+const automatic = '海盐灯船的场地安排在南区二号馆。';
+await save(folderText, folder, { scope: 'project' });
+await save('LunarFolder', folder);
+await save('LunarFolder', otherFolder);
+await assert.rejects(save('NoWorkingDirectory', undefined, { scope: 'project' }), /working directory/);
+await runPreStep(ctx, {
+  agent: agent('folder-capture', folder), messages: [user('folder-user', automatic)], step: 1, turn: 1,
+});
 await runPreStep(ctx, {
   agent: agent('scope-capture', nested),
   messages: [user('capture-project', capturedText)],
@@ -122,6 +137,10 @@ await runPreStep(ctx, {
   turn: 1,
 });
 const beforeReload = (await callApi(ctx, 'list')).items;
+assert.equal(beforeReload.filter(item => item.text === 'LunarFolder' && item.scope === 'project').length, 2);
+assert.equal(beforeReload.find(item => item.text.includes(automatic)).scope, 'project');
+const folderNote = beforeReload.find(item => item.text === folderText);
+assert.equal(folderNote.project, '普通文件夹');
 assert.equal(beforeReload.filter((item) => item.text === duplicateText).length, 2);
 assert.equal(beforeReload.find((item) => item.text.includes(capturedText)).scope, 'project');
 const globalPreference = beforeReload.find((item) => item.text === globalText);
@@ -151,6 +170,17 @@ const recalledText = async (id, cwd, query, store = reopened) => {
 
 for (const mode of ['legacy', 'hybrid']) {
   await callApi(reopened, 'config', { patch: { recallMode: mode } });
+  const command = (cwd, args) => reopened.tools.get('memory').execute(args, { agent: agent('folder-reader', cwd) });
+  assert.match(await command(folder, { action: 'search', query: '冬青雪松' }), /Found 1/);
+  assert.ok((await recalledText(mode + '-folder', folder, '海盐灯船的场地安排在南区二号馆。')).includes(automatic));
+  for (const [i, path] of [otherFolder, child, repo].entries()) {
+    assert.match(await command(path, { action: 'search', query: '冬青雪松' }), /No memories/);
+    assert.match(await command(path, { action: 'forget', id: folderNote.id.slice(0, 8) }), /No memory/);
+    await assert.rejects(command(path, { action: 'feedback', id: folderNote.id, verdict: 'useless' }), { code: 'not-found' });
+    const text = await recalledText(mode + '-isolated-' + i, path, automatic);
+    assert.ok(!text.includes(automatic));
+    assert.ok(text.includes(globalText));
+  }
   for (const [location, cwd] of [['root', repo], ['sibling', sibling], ['other', otherRepo], ['outside', home]]) {
     const reminder = await recalledText(mode + '-' + location, cwd, '紫铜灯塔仓库专用部署文档怎么用？');
     assert.ok(reminder.includes(globalText), mode + ' should recall a global preference from ' + location);
@@ -160,6 +190,9 @@ for (const mode of ['legacy', 'hybrid']) {
 
 const projectNote = (await callApi(reopened, 'list')).items.find((item) => item.text === projectText);
 await callApi(reopened, 'flags', { id: globalPreference.id, pinned: false });
+await callApi(reopened, 'flags', { id: folderNote.id, pinned: true });
+assert.ok((await recalledText('folder-pinned', folder, '你好')).includes(folderText));
+assert.ok(!(await recalledText('elsewhere-pinned', otherFolder, '你好')).includes(folderText));
 for (const [location, cwd] of [['own', sibling], ['other', otherRepo]]) {
   assert.ok((await recalledText(location + '-global', cwd, '我希望回答始终使用简体中文')).includes(globalText));
 }
@@ -178,10 +211,15 @@ await writeFile(join(legacyStore, 'memories.json'), JSON.stringify({
   memories: [
     { id: 'old-project', text: projectText, project: 'src', source: { cwd: nested }, pinned: true },
     { id: 'old-global', text: globalText, pinned: true },
+    { id: 'explicit-global', projectKey: null, source: { cwd: folder }, text: 'SharedLegacy' },
+    { id: 'old-folder', source: { cwd: folder }, text: folderText },
   ],
 }));
 process.env.DSH_HOME = legacyHome;
 const migrated = await openStore();
+const legacyItems = (await callApi(migrated, 'list')).items;
+assert.equal(legacyItems.find(m => m.id === 'old-folder').scope, 'project');
+assert.equal(legacyItems.find(m => m.id === 'explicit-global').scope, 'global');
 assert.ok((await recalledText('legacy-own', sibling, '你好', migrated)).includes(projectText));
 const legacyOther = await recalledText('legacy-other', otherRepo, '你好', migrated);
 assert.ok(legacyOther.includes(globalText));

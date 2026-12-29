@@ -8,7 +8,21 @@ dsh-memory 是 DeepSeek Harness（DSH）的本地记忆插件。它将对话摘�
 
 ## 安装
 
-需要 Node.js 20 或更高版本、Git，以及已初始化的 DSH 配置。以下命令以桌面配置 `desktop` 为例。
+### Windows 一键安装
+
+1. 启动一次 DSH 桌面端以初始化配置，然后完全退出 DSH。
+2. [下载 Windows 安装包](https://github.com/Octidote/dsh-memory/releases/latest/download/dsh-memory-setup-windows.exe)，双击并确认安装目录。
+3. 重新打开 DSH，在侧栏底部点击「记忆」。
+
+安装程序使用 Windows 自带的 .NET Framework 4.x，内含插件文件，无需联网下载依赖，也无需单独安装 Git 或 Node.js。EXE 未使用 Windows 代码签名证书，系统可能显示未知发布者。可对照 [GitHub Releases](https://github.com/Octidote/dsh-memory/releases) 中的 SHA-256 校验下载文件。
+
+程序优先读取 `DSH_HOME`，默认查找 `%USERPROFILE%\.dsh`，只操作 `profiles\desktop` 配置。未找到配置时可以选择包含 `profiles` 的 DSH 主目录。重复安装会校验文件，缺失或损坏时重新安装，拒绝覆盖更高版本。
+
+升级前的旧插件和修改前的配置文件保留在 `profiles\desktop\.dsh-memory-backups\` 下。退出 DSH 后可在安装包所在目录运行 `.\dsh-memory-setup-windows.exe /uninstall` 卸载，保留记忆、备份和密钥。
+
+### 从源码安装
+
+需要 Node.js 20 或更高版本以及已初始化的 DSH 配置。可直接下载并解压源码 ZIP，在源码目录运行下方最后一条命令。使用 Git 时执行以下命令。
 
 ```powershell
 git clone https://github.com/Octidote/dsh-memory.git
@@ -46,7 +60,9 @@ node scripts/install.mjs desktop
 
 ### 项目记忆与全局记忆
 
-- **项目记忆**按 Git 检出目录划分。仓库根目录和子目录共享记忆，同名的独立检出目录彼此隔离。旧记录按原始工作目录识别归属。
+- **普通文件夹**从 0.24.0 起按会话工作目录的真实完整路径隔离。自动记录和默认保存的笔记都属于该目录。不同路径下的同名目录、父目录和子目录各自独立。可显式使用 `memory(action=save, scope=project)`。
+- **Git 项目**按最近的 `.git` 文件或目录识别仓库根目录，无需调用 Git。仓库根目录和子目录共享记忆，独立检出目录彼此隔离。
+- **升级兼容**保留已有记录的作用域，包括旧版本已标为全局的记录。仅缺少作用域的旧记录按原始工作目录识别归属。没有绝对工作目录时，显式保存项目记忆会提示错误。
 - **全局记忆**可跨项目自动召回。用 `memory(action=save, scope=global)` 保存通用偏好，也可以直接告诉助手「把这条记为全局偏好」。
 - 从 **0.21.0** 起，助手通过 `memory` 搜索、反馈和删除时只能访问当前项目与全局记忆，按 ID 或前缀操作也遵守相同范围。侧栏仍可查看和管理整个本地记忆池。
 - 记忆池最多容纳 2500 条。满库时，显式保存会优先保留新笔记，淘汰权重最低的未置顶记录。全部置顶时，新增笔记会提示容量已满，自动记录会跳过无法容纳的新条目。
@@ -131,6 +147,17 @@ npm run pack:update -- (Join-Path $env:TEMP 'dsh-memory-update.json')
 ```
 
 将生成的 `dsh-memory-update.json` 作为 Release 附件上传。签名私钥必须离线保管，不要提交到仓库；`lib/update.js` 中内置的是对应的公钥。
+
+Windows 发布时还需在 Windows 上编译并测试独立安装包。构建脚本使用 .NET Framework 的 C# 编译器，测试在临时 DSH 主目录中运行安装程序，安装进程的 PATH 指向空目录。
+
+```powershell
+$exe = Join-Path $env:TEMP 'dsh-memory-setup-windows.exe'
+npm run pack:windows -- $exe
+npm run test:windows -- $exe
+Get-FileHash -Algorithm SHA256 $exe
+```
+
+将测试过的 EXE 与侧栏更新包一起上传，并在发布说明中列出 SHA-256。安装程序支持 `/quiet`，退出码 0 表示成功，1 表示操作失败，2 表示取消或参数无效。
 
 ## 许可证
 
