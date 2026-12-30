@@ -1,5 +1,5 @@
 // Build on Windows with the in-box .NET Framework compiler. The resulting
-// WinExe carries only the eight runtime files. No shell or runtime download.
+// WinExe carries only runtime files. No shell or runtime download.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -18,6 +18,7 @@ const compiler = ['Framework64', 'Framework'].map(dir =>
 if (!compiler) throw new Error('.NET Framework compiler not found');
 const root = fileURLToPath(new URL('../', import.meta.url));
 const paths = ['package.json', 'cordis.patch.yml', 'lib/index.js', 'lib/client.js',
+  'lib/knowledge.js', 'lib/consolidation.js',
   'lib/update.js', 'lib/graph3d.html', 'lib/graph3d.css', 'lib/graph3d.js'];
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid version');
