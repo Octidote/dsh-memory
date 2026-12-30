@@ -1,13 +1,14 @@
 /**
  * Install dsh-memory into a DSH profile.
  *
- * The plugin must be a real directory under <profile>/node_modules: DSH's ESM
- * interception only covers real paths inside the profile, so a symlink/junction
- * to this source checkout would fail to resolve @deepseek-ai/* at boot.
+ * Keep the physical package inside its profile so DSH's ESM loader can
+ * resolve @deepseek-ai/* even when the source checkout is elsewhere.
  *
  * Usage: node scripts/install.mjs [profile]   (default: desktop)
  */
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +18,23 @@ const profileName = process.argv[2] ?? 'desktop';
 const dshHome = process.env.DSH_HOME ?? join(process.env.USERPROFILE ?? process.env.HOME ?? '', '.dsh');
 const profile = join(dshHome, 'profiles', profileName);
 const target = join(profile, 'node_modules', 'dsh-memory');
+
+// A second file-copy installer would destroy the managed junction on an
+// upgrade. Use the identical offline transaction for Windows desktop builds.
+if (process.platform === 'win32' && profileName.toLowerCase() === 'desktop') {
+  const temp = await mkdtemp(join(tmpdir(), 'dsh-memory-source-'));
+  try {
+    const exe = join(temp, 'setup.exe');
+    execFileSync(process.execPath, [join(here, 'pack-windows.mjs'), exe], {
+      cwd: source, windowsHide: true, stdio: 'inherit',
+    });
+    execFileSync(exe, ['/quiet'], { windowsHide: true, env: { ...process.env, DSH_HOME: dshHome } });
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+  console.log('installed dsh-memory -> ' + target + '; restart DeepSeek Harness to load the plugin.');
+  process.exit(0);
+}
 
 await rm(target, { recursive: true, force: true });
 await mkdir(target, { recursive: true });

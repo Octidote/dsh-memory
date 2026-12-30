@@ -42,7 +42,8 @@ try {
     '/reference:System.Windows.Forms.dll', '/reference:System.Web.Extensions.dll',
     '/win32manifest:' + join('scripts', 'windows', 'app.manifest'), '/out:' + output,
     ...paths.map((path, i) => '/resource:' + join(path) + ',file' + i),
-    join('scripts', 'windows', 'Setup.cs'), generated,
+    join('scripts', 'windows', 'Setup.cs'), join('scripts', 'windows', 'Junction.cs'),
+    join('scripts', 'windows', 'ProfileLock.cs'), generated,
   ], { cwd: root, stdio: 'inherit', windowsHide: true });
   console.log('Built dsh-memory ' + version + ' -> ' + output);
 } finally {

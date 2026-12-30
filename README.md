@@ -18,6 +18,10 @@ dsh-memory 是 DeepSeek Harness（DSH）的本地记忆插件。它将对话摘�
 
 程序优先读取 `DSH_HOME`，默认查找 `%USERPROFILE%\.dsh`，只操作 `profiles\desktop` 配置。未找到配置时可以选择包含 `profiles` 的 DSH 主目录。重复安装会校验文件，缺失或损坏时重新安装，拒绝覆盖更高版本。
 
+**升级 DSH 后「记忆」消失或显示未安装？** 完全退出 DSH，运行 **v1.0.1 或更高版本的 Windows 安装包**一次。旧安装方式只登记了插件列表，pnpm 在增删其他插件时可能把旧目录移到 `node_modules\.ignored`。安装程序会直接从内置文件恢复，无需手动移动旧目录，也无需重新导入记忆。单独使用侧栏更新只替换运行文件，无法迁移旧安装方式。
+
+从 v1.0.1 起，Windows 桌面安装程序将文件保存在配置目录内的 `.dsh-memory-local/node_modules/dsh-memory`，为 `node_modules/dsh-memory` 建立目录联接，并将插件登记为本地 `link:` 依赖。需要支持目录联接的本地文件系统。已有标准 pnpm v9 锁文件时，同步根项目的插件依赖并备份修改前的文件。支持新版 DSH 管理器生成的同目录绝对路径。若检测到其他来源的同名依赖或指向其他位置的联接，安装程序会停止，请先在插件管理器核对来源。
+
 升级前的旧插件和修改前的配置文件保留在 `profiles\desktop\.dsh-memory-backups\` 下。退出 DSH 后可在安装包所在目录运行 `.\dsh-memory-setup-windows.exe /uninstall` 卸载，保留记忆、备份和密钥。
 
 ### 从源码安装
@@ -30,9 +34,9 @@ cd dsh-memory
 node scripts/install.mjs desktop
 ```
 
-脚本将插件复制到 `$DSH_HOME/profiles/desktop/node_modules/dsh-memory`，并登记到该配置的插件列表。重启 DSH 后，点击侧栏底部的「记忆」打开面板。使用其他配置时，将 `desktop` 换成对应名称。
+Windows 桌面配置使用同一个安装程序，脚本通过系统的 .NET Framework 编译器在临时目录构建并执行。其他系统或配置仍将插件复制到配置的 `node_modules/dsh-memory` 并登记插件列表。重启 DSH 后，点击侧栏底部的「记忆」打开面板。使用其他配置时，将 `desktop` 换成对应名称。
 
-> 请安装到配置目录中的真实路径。通过符号链接或目录联接安装，可能导致 DSH 无法解析 `@deepseek-ai/dsh-llm`。
+> 插件的实际文件需位于配置目录内。请勿直接链接到配置以外的源码仓库，否则 DSH 可能无法解析 `@deepseek-ai/dsh-llm`。
 
 ### 更新
 
@@ -41,6 +45,8 @@ node scripts/install.mjs desktop
 从 **0.18.0** 起，插件会检查 GitHub 上的正式 Release。检测到带更新包的更高版本时，「记忆」旁会出现「更新」。点击后，插件会下载并校验更新包。看到「重启生效」后，重新打开 DSH 即可。更新保留本地记忆池。
 
 从 **0.19.0** 起，更新包必须通过 Ed25519 签名校验，签名密钥与发布账号分离；校验失败或缺少签名的包会被拒绝。更新成功后旧版本会保留在 `node_modules/.dsh-memory-update/previous/`，新版本无法启动时可手动回滚。
+
+Windows 本地依赖安装的侧栏回滚副本位于 `profiles/desktop/.dsh-memory-local/node_modules/.dsh-memory-update/previous/`。使用 EXE 升级时保留的旧版在 `profiles/desktop/.dsh-memory-backups/`。
 
 **连续更新**。从 0.20.2 起，插件会在升级成功后用刚刚替换的版本刷新回滚副本。旧版升级时如果出现指向 `previous` 的 `EPERM` 或 `ENOTEMPTY`，请先退出 DSH，在新版源码目录执行一次 `node scripts/install.mjs desktop`，再重新启动 DSH。手动保存的其他备份不受影响。
 

@@ -101,7 +101,9 @@ internal static class Setup
         return obj;
     }
 
-    static bool Register(JsonObject manifest, bool remove)
+    const string LocalPath = ".dsh-memory-local/node_modules/dsh-memory";
+
+    static bool Register(JsonObject manifest, string target, bool remove)
     {
         object name;
         if ((!manifest.TryGetValue("name", out name) || name as string != "dsh-profile-desktop")
@@ -113,10 +115,29 @@ internal static class Setup
         if (bundles == null) throw new InvalidDataException("无效的 dsh.profile.bundles 列表。");
         var updated = bundles.Where(b => b as string != Plugin).ToList();
         int count = bundles.Length - updated.Count;
-        if (count == (remove ? 0 : 1)) return false;
-        if (!remove) updated.Add(Plugin);
-        profile["bundles"] = updated;
-        return true;
+        bool change = count != (remove ? 0 : 1);
+        if (change)
+        {
+            if (!remove) updated.Add(Plugin);
+            profile["bundles"] = updated;
+        }
+        if (remove && !manifest.ContainsKey("dependencies")) return change;
+        var deps = Child(manifest, "dependencies");
+        if (deps.TryGetValue(Plugin, out value))
+        {
+            // Accept the absolute path produced by DSH's own plugin manager.
+            string spec = (value as string ?? "").Replace('\\', '/');
+            if (spec != "link:./" + LocalPath && spec != "link:" + LocalPath
+                && !String.Equals(spec, "link:" + target.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("已由其他来源管理 dsh-memory，请先在 DSH 中确认安装来源。");
+            if (remove) { deps.Remove(Plugin); change = true; }
+        }
+        else if (!remove)
+        {
+            deps.Add(Plugin, "link:./" + LocalPath);
+            change = true;
+        }
+        return change;
     }
 
     static string Digest(string file)
@@ -145,26 +166,39 @@ internal static class Setup
         string manifest = Manifest(home);
         string profile = Path.GetDirectoryName(manifest);
         string modules = Path.Combine(profile, "node_modules");
-        string target = Path.Combine(modules, Plugin);
+        string entry = Path.Combine(modules, Plugin);
+        string local = Path.Combine(profile, ".dsh-memory-local");
+        string packages = Path.Combine(local, "node_modules");
+        string target = Path.Combine(packages, Plugin);
         string history = Path.Combine(profile, ".dsh-memory-backups");
+        string lockfile = Path.Combine(profile, "pnpm-lock.yaml");
         foreach (string path in new[] { home, Path.Combine(home, "profiles"), profile, manifest,
-                                        modules, target, Path.Combine(target, "package.json"), history })
+                                        modules, local, packages, target, history, lockfile })
             CheckPath(path);
 
         byte[] original = File.ReadAllBytes(manifest);
         var config = ReadJson(manifest);
-        bool change = Register(config, remove);
-        bool installed = Directory.Exists(target);
+        bool change = Register(config, target, remove);
+        byte[] oldLock = File.Exists(lockfile) ? File.ReadAllBytes(lockfile) : null;
+        string spec = remove ? null : (string)Child(config, "dependencies")[Plugin];
+        string newLock = oldLock == null ? null : ProfileLock.Edit(Utf8.GetString(oldLock), spec, remove);
+        bool linked = Junction.IsManaged(entry, target);
+        bool legacy = !linked && Directory.Exists(entry);
+        if (legacy && Directory.Exists(target))
+            throw new IOException("检测到两份独立的插件，请先确认要保留的版本。");
+        string source = legacy ? entry : target;
+        bool installed = Directory.Exists(source);
         if (installed)
         {
-            var existing = ReadJson(Path.Combine(target, "package.json"));
+            CheckPath(Path.Combine(source, "package.json"));
+            var existing = ReadJson(Path.Combine(source, "package.json"));
             Version version;
             if (existing["name"] as string != Plugin || !Version.TryParse(existing["version"] as string, out version))
                 throw new InvalidDataException("插件目录包含其他文件或版本信息无效。");
             var requested = new Version(Payload.Version);
             if (!remove && version > requested)
                 throw new InvalidOperationException("已安装更高版本 " + version + "，已取消降级。");
-            if (!remove && !change && version == requested)
+            if (!remove && linked && !change && newLock == null && version == requested)
             {
                 CheckPath(Path.Combine(target, "lib"));
                 bool same = true;
@@ -177,7 +211,7 @@ internal static class Setup
                 if (same) return "当前版本已安装，文件校验通过。";
             }
         }
-        else if (remove && !change) return "当前未安装记忆插件。";
+        else if (remove && !change && !linked && newLock == null) return "当前未安装记忆插件。";
 
         // Stage beside the target so all moves stay on one volume. Keep the
         // original package and profile outside node_modules for recovery.
@@ -185,46 +219,80 @@ internal static class Setup
         string backup = Path.Combine(history, id);
         string previous = Path.Combine(backup, Plugin);
         string stage = Path.Combine(profile, ".dsh-memory-stage-" + id);
+        string tempLink = Path.Combine(profile, ".dsh-memory-link-" + id);
         string pending = Path.Combine(profile, ".dsh-memory-profile-" + id + ".tmp");
-        bool moved = false, placed = false;
+        string lockTemp = pending + ".yaml";
+        string lockBackup = Path.Combine(backup, "pnpm-lock.yaml");
+        bool lockChanged = false;
+        bool moved = false, placed = false, addedLink = false, removedLink = false;
+        bool committed = false;
         try
         {
             if (!remove)
             {
                 Directory.CreateDirectory(modules);
+                Directory.CreateDirectory(packages);
                 Extract(stage);
+                if (!linked) Junction.Create(tempLink, target);
             }
             if (change)
             {
                 File.WriteAllText(pending, Json.Serialize(config) + "\n", Utf8);
-                if (Register(ReadJson(pending), remove)) throw new InvalidDataException("配置写入校验失败。");
+                if (Register(ReadJson(pending), target, remove)) throw new InvalidDataException("配置写入校验失败。");
             }
-            if (installed || change) Directory.CreateDirectory(backup);
-            if (!File.ReadAllBytes(manifest).SequenceEqual(original))
+            if (newLock != null) File.WriteAllText(lockTemp, newLock, Utf8);
+            if (installed || change || newLock != null) Directory.CreateDirectory(backup);
+            if (!File.ReadAllBytes(manifest).SequenceEqual(original) ||
+                (oldLock == null ? File.Exists(lockfile) : !File.ReadAllBytes(lockfile).SequenceEqual(oldLock)))
                 throw new IOException("DSH 配置发生变化，请重新运行。");
+            if (linked && remove)
+            {
+                Directory.Move(entry, tempLink);
+                removedLink = true;
+            }
             if (installed)
             {
-                Directory.Move(target, previous);
+                Directory.Move(source, previous);
                 moved = true;
             }
             if (!remove)
             {
                 Directory.Move(stage, target);
                 placed = true;
+                if (!linked)
+                {
+                    Directory.Move(tempLink, entry);
+                    addedLink = true;
+                }
+                if (!Junction.IsManaged(entry, target) || !File.Exists(Path.Combine(entry, "package.json")))
+                    throw new IOException("无法加载安装后的记忆插件。");
+            }
+            if (newLock != null)
+            {
+                File.Replace(lockTemp, lockfile, lockBackup);
+                lockChanged = true;
             }
             if (change) File.Replace(pending, manifest, Path.Combine(backup, "package.json"));
+            committed = true;
         }
         catch
         {
+            if (lockChanged) File.Replace(lockBackup, lockfile, null);
+            if (addedLink) Directory.Move(entry, tempLink);
             if (placed) Directory.Move(target, stage);
-            if (moved) Directory.Move(previous, target);
+            if (moved) Directory.Move(previous, source);
+            if (removedLink) Directory.Move(tempLink, entry);
             throw;
         }
         finally
         {
             // Clean only our unique staging paths, never a user installation.
+            // Never recursively delete a junction or a pending rollback.
+            if (committed || !removedLink)
+                try { Directory.Delete(tempLink, false); } catch (IOException) { }
             try { if (Directory.Exists(stage)) Directory.Delete(stage, true); } catch (IOException) { }
             try { File.Delete(pending); } catch (IOException) { }
+            try { File.Delete(lockTemp); } catch (IOException) { }
         }
         return remove ? "已卸载插件，记忆数据已保留。请重新启动 DSH。"
             : "安装完成。请重新启动 DSH，点击侧栏底部的「记忆」。";
